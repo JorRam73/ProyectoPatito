@@ -1,0 +1,242 @@
+use crate::lexer::Token;
+use crate::ast::*;
+
+grammar;
+
+
+extern
+{
+    type Location = usize;
+    type Error = String;
+
+    enum Token
+    {
+        "programa"  => Token::Programa,
+        "inicio"    => Token::Inicio,
+        "fin"       => Token::Fin,
+        "vars"      => Token::Vars,
+        "entero"    => Token::Entero,
+        "flotante"  => Token::Flotante,
+        "nula"      => Token::Nula,
+        "si"        => Token::Si,
+        "sino"      => Token::Sino,
+        "mientras"  => Token::Mientras,
+        "haz"       => Token::Haz,
+        "escribe"   => Token::Escribe,
+        "="         => Token::Assign,
+        "=="        => Token::Eq,
+        "!="        => Token::Neq,
+        "<"         => Token::Lt,
+        ">"         => Token::Gt,
+        "+"         => Token::Plus,
+        "-"         => Token::Minus,
+        "*"         => Token::Star,
+        "/"         => Token::Slash,
+        "("         => Token::LParen,
+        ")"         => Token::RParen,
+        "{"         => Token::LBrace,
+        "}"         => Token::RBrace,
+        ","         => Token::Comma,
+        ":"         => Token::Colon,
+        ";"         => Token::Semicolon,
+        Id          => Token::Id(<String>),
+        CteEnt      => Token::CteEnt(<i64>),
+        CteFlot     => Token::CteFlot(<f64>),
+        Letrero     => Token::Letrero(<String>),
+
+    }
+}
+
+pub Programa: Programa = {
+    "programa" <id:Id> ";"
+    <vars:VarsOpt>
+    <funcs:FuncsList>
+    "inicio" <cuerpo:Cuerpo> "fin"
+    => Programa { id, vars, funcs, cuerpo }
+};
+
+// Variables 
+
+VarsOpt: Option<VarsDecl> = {
+    <v:Vars> => Some(v),
+    => None,
+};
+
+
+Vars: VarsDecl = {
+    "vars" <first:VarsDecl> <rest:VarsDecl*>
+    => {
+        let mut decls = vec![first];
+        decls.extend(rest);
+        VarsDecl { decls }
+    }
+};
+
+VarsDecl: VarDecl = {
+    <ids:IdList> ":" <tipo:Tipo> ";"
+    => VarDecl { ids, tipo }
+};
+
+
+IdList: Vec<String> = {
+    <first:Id> <rest:("," <Id>)*>
+    => {
+        let mut ids = vec![first];
+        ids.extend(rest);
+        ids
+    }
+};
+
+
+Tipo: Tipo = {
+    "entero"   => Tipo::Entero,
+    "flotante" => Tipo::Flotante,
+};
+
+//Funciones 
+FuncsList: Vec<Func> = {
+    <f:Func*> => f
+};
+
+
+Func: Func = {
+    "nula" <id:Id> "(" <params:ParamsOpt> ")"
+    <vars:VarsOpt>
+    "{" <estatutos:Estatuto*> "}" ";"
+    => Func { id, params, vars, cuerpo: Cuerpo { estatutos } }
+};
+
+ParamsOpt: Vec<Param> = {
+    <p:Params> => p,
+    => vec![],
+};
+
+
+Params: Vec<Param> = {
+    <first:Param> <rest:("," <Param>)*>
+    => {
+        let mut ps = vec![first];
+        ps.extend(rest);
+        ps
+    }
+};
+
+Param: Param = {
+    <id:Id> ":" <tipo:Tipo>
+    => Param { id, tipo }
+};
+
+// Cuerpo 
+
+Cuerpo: Cuerpo = {
+    "{" <estatutos:Estatuto*> "}"
+    => Cuerpo { estatutos }
+};
+
+// Estatutos 
+Estatuto: Estatuto = {
+
+    <id:Id> "=" <expr:Expresion> ";"
+        => Estatuto::Asigna(Asigna { id, expr }),
+
+
+    <id:Id> "(" <args:ArgsOpt> ")" ";"
+        => Estatuto::Llamada(Llamada { id, args }),
+
+
+    "si" "(" <cond:Expresion> ")" <entonces:Cuerpo> <sino:SinoOpt> ";"
+        => Estatuto::Condicion(Condicion { cond, entonces, sino }),
+
+
+    "mientras" "(" <cond:Expresion> ")" "haz" <cuerpo:Cuerpo> ";"
+        => Estatuto::Ciclo(Ciclo { cond, cuerpo }),
+
+
+    "escribe" "(" <items:ImprimeList> ")" ";"
+        => Estatuto::Imprime(Imprime { items }),
+};
+
+SinoOpt: Option<Cuerpo> = {
+    "sino" <c:Cuerpo> => Some(c),
+    => None,
+};
+
+// Impresión
+ImprimeList: Vec<ImprimeItem> = {
+    <first:ImprimeItem> <rest:("," <ImprimeItem>)*>
+    => {
+        let mut items = vec![first];
+        items.extend(rest);
+        items
+    }
+};
+
+ImprimeItem: ImprimeItem = {
+    <e:Expresion> => ImprimeItem::Expr(e),
+    <s:Letrero>   => ImprimeItem::Letrero(s),
+};
+
+// Argumentos 
+ArgsOpt: Vec<Expresion> = {
+    <a:Args> => a,
+    => vec![],
+};
+
+Args: Vec<Expresion> = {
+    <first:Expresion> <rest:("," <Expresion>)*>
+    => {
+        let mut args = vec![first];
+        args.extend(rest);
+        args
+    }
+};
+
+// Expresiones 
+
+Expresion: Expresion = {
+    <izq:Exp> <op_der:(<OpRel> <Exp>)?>
+    => Expresion { izq, op_der }
+};
+
+OpRel: OpRel = {
+    "<"  => OpRel::Lt,
+    ">"  => OpRel::Gt,
+    "!=" => OpRel::Neq,
+    "==" => OpRel::Eq,
+};
+
+
+Exp: Exp = {
+    <termino:Termino> <resto:(<OpSum> <Termino>)*>
+    => Exp { termino, resto }
+};
+
+OpSum: OpSum = {
+    "+" => OpSum::Plus,
+    "-" => OpSum::Minus,
+};
+
+Termino: Termino = {
+    <factor:Factor> <resto:(<OpMul> <Factor>)*>
+    => Termino { factor, resto }
+};
+
+OpMul: OpMul = {
+    "*" => OpMul::Star,
+    "/" => OpMul::Slash,
+};
+
+
+Factor: Factor = {
+    "(" <e:Expresion> ")" => Factor::Paren(Box::new(e)),
+    "+" <a:Atomo>         => Factor::Atom { negativo: false, atomo: a },
+    "-" <a:Atomo>         => Factor::Atom { negativo: true,  atomo: a },
+    <a:Atomo>             => Factor::Atom { negativo: false, atomo: a },
+};
+
+
+Atomo: Atomo = {
+    <id:Id>       => Atomo::Id(id),
+    <n:CteEnt>    => Atomo::CteEnt(n),
+    <f:CteFlot>   => Atomo::CteFlot(f),
+};
